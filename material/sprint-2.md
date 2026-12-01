@@ -271,10 +271,10 @@ public class MessageRestController {
     }
 
     @PostMapping("/messages")
-    public Message createMessage(@Valid @RequestBody CreateMessageDto message, BindingResult bindingResult) {
-        // Check if message object violates any validations defined by the CreateMessageDTO class
-        if (bindingResult.hasErrors()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, bindingResult.getAllErrors().get(0).getDefaultMessage());
+    public Message createMessage(@RequestBody CreateMessageDto message) {
+        // Check if request body is valid
+        if (message.getContent().size() == 0 || message.getContent().size() > 500) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Message content length should be between 1 and 500 characters");
         }
 
         Message newMessage = new Message(message.getContent());
@@ -335,12 +335,18 @@ In the `getMessageById` method will send a `404 Not Found` status code with the 
 }
 ```
 
+The error messages won't be visible by default. We can change this behavior by adding the following property to the `application.properties` file:
+
+```
+server.error.include-message=always
+```
+
 If we don't throw a `ResponseStatusException` exception, the `200 OK` status code will be sent with the response, which indicates the that request succeeded:
 
 ```java
 @GetMapping("/messages")
 public List<Message> getAllMessages() {
-    // HTTP status 200 OK will be used in the response by default
+    // Response HTTP status is 200 OK by default
     return messageRepository.findAll();
 }
 ```
@@ -349,78 +355,38 @@ To get more control over the response, we can use the [ResponseEntity](https://w
 
 ```java
 @PostMapping("")
-public ResponseEntity<?> createMessage(@Valid @RequestBody CreateMessageDto message, BindingResult bindingResult) {
-    if (bindingResult.hasErrors()) {
-        List<String> errorMessages = bindingResult.getAllErrors().stream().map((error) -> error.getDefaultMessage())
-                .toList();
+public ResponseEntity<?> createMessage(@RequestBody CreateMessageDto message) {
+    List<String> errors = new ArrayList<>();
 
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(errorMessages);
+    if (message.getContent().size() == 0 || message.getContent().size() > 500) {
+        errors.add("Message content length should be between 1 and 500 characters");
+    }
+
+    if (containsSwearWords(message.getContent())) {
+        errors.add("Message content can't contain swear words");
+    }
+
+    if (errors.size() > 0) {
+        // Response HTTP status is 400 Bad Request
+        // and body contains a list of error messages, e.g. ["Message content can't contain swear words"]
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(errors);
     }
 
     Message newMessage = new Message(message.getContent());
     messageRepository.save(newMessage);
 
-    // HTTP status 201 Created will be used in this response
+    // Response HTTP status is 201 and body contains the message object
     return ResponseEntity.status(HttpStatus.CREATED).body(newMessage);
 }
 ```
 
-The error messages won't be visible by default. We can change this behavior by adding the following property to the `application.properties` file:
-
-```
-server.error.include-message=always
-```
-
 ### Controlling the request and response body format with DTO classes
 
-To have full control over the format of the request and response body we can use [DTO](https://www.baeldung.com/java-dto-pattern) classes (or [records](https://www.baeldung.com/java-record-keyword)). Especially with the request body annotated by the `@RequestBody` annotation, we should in general use a DTO class object instead of an entity class object. This is because using an entity class object might accidently allow users to [update undesired attributes](https://rules.sonarsource.com/java/tag/spring/RSPEC-4684/) of an entity.
+To have full control over the format of the request and response body we can use [DTO](https://www.baeldung.com/java-dto-pattern) classes (or [records](https://www.baeldung.com/java-record-keyword)). Especially with the request body annotated by the `@RequestBody` annotation, we should in general use a DTO class object instead of an entity class object. This is because using an entity class object might accidentally allow users to [update undesired attributes](https://rules.sonarsource.com/java/tag/spring/RSPEC-4684/) of an entity.
 
-For example, let's assume that we have a `User` entity with `id`, `username`, `password` and `isAdmin` (determines if user is an admin user or not) attributes. We want the user to be able to register with an username and password, but _they aren't suppose to be able to define their id or admin status_. To define the available attributes for the request body, we can create a `CreateUserDto` DTO class:
+For example, let's assume that we have a `User` entity with `id`, `username`, `password` and `isAdmin` (determines whether the user is an admin) attributes. Out of these attributes, we only want to include `id`, `username` and `isAdmin` attributes in the response body, because the `password` attribute's value is highly sensitive.
 
-```java
-public class CreateUserDto {
-    // @NotBlank and @Size annotations are used for validation
-    @NotBlank(message = "Username is required")
-    private String username;
-    @Size(min = 8, message = "Password should be at least 8 characters long")
-    private String password;
-
-    // constructors, getters and setters
-}
-
-// Or using a record
-public record CreateUserDto(
-    @NotBlank(message = "Username is required") String username,
-    @Size(min = 8, message = "Password should be at least 8 characters long") String password
-) {}
-```
-
-In the controller method, the request body is mapped to a `CreateUserDto` object:
-
-```java
-@PostMapping("/users")
-// The CreateUserDto class defines the request body
-public PublicUserDto createUser(@Valid @RequestBody CreateUserDto user, BindingResult bindingResult) {
-    // Check if user object violates any validations defined by the CreateUserDto class
-    if (bindingResult.hasErrors()) {
-        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, bindingResult.getAllErrors().get(0).getDefaultMessage());
-    }
-
-    User newUser = new User(user.getUsername(), authenticationService.createPasswordHash(user.getPassword()));
-    userRepository.save(newUser);
-
-    // The PublicUserDto class (covered in the next example) defines the response body
-    return new PublicUserDto(newUser.getId(), newUser.getUsername(), newUser.getIsAdmin())
-}
-```
-
-This corresponds to the following JSON format for the _request body_:
-
-```json
-{ "username": "kalle", "password": "supersecret9000" }
-```
-
-Similarly, we can use DTOs to control the attributes in the response body (as in the previous example). For example, _we don't want to send the user's password hash in the response_. We can control the desired attributes using a `PublicUserDto` class:
+We can define a `PublicUserDto` DTO class with only these desired public attributes:
 
 ```java
 public class PublicUserDto {
@@ -431,9 +397,12 @@ public class PublicUserDto {
 
     // constructors, getters and setters
 }
+
+// Or using a record
+public record PublicUserDto(Long id, String username, Boolean isAdmin) {}
 ```
 
-In the controller method, we transform the `User` objects into `PublicUserDto` objects:
+In the controller method, we transform the `User` objects into `PublicUserDto` objects, so the response body is a list of `PublicUserDto` objects:
 
 ```java
 @GetMapping("/users")
@@ -441,7 +410,7 @@ public List<PublicUserDto> getAllUsers() {
     return userRepository.findAll()
         .stream()
         .map(user -> new PublicUserDto(user.getId(), user.getUsername(), user.getIsAdmin()))
-        .toList()
+        .toList();
 }
 ```
 
@@ -453,11 +422,46 @@ This corresponds to the following JSON format for the response body:
 
 {: .note }
 
-> In the example above we could also use the `@JsonIgnore` annotation. With a DTO class we can get more fine grained control over the request and response body, if needed. However, this doesn't mean that every single request requires the use of a DTO class.
+> In the example above we could also use the `@JsonIgnore` annotation. With a DTO class we can get more fine-grained control over the request and response body, if needed. However, this doesn't mean that every single request requires the use of a DTO class.
+
+Similarly, it should be possible to create a new user with a request body containing a username and password. However, the `id` and `isAdmin` attributes aren't supposed to be in the request body. To define the available attributes for the request body, we can create a `CreateUserDto` DTO class:
+
+```java
+public class CreateUserDto {
+    // @NotBlank and @Size annotations are used for validation
+    @NotBlank(message = "Username is required")
+    private String username;
+    @Size(min = 8, message = "Password should be at least 8 characters long")
+    private String password;
+
+    // constructors, getters and setters
+}
+```
+
+In the controller method, the request body is mapped to a `CreateUserDto` object:
+
+```java
+@PostMapping("/users")
+// The CreateUserDto class defines the request body structure
+// @Valid annotation sends a 400 Bad Request error response if request body validation fails
+public PublicUserDto createUser(@Valid @RequestBody CreateUserDto user) {
+    User newUser = new User(user.getUsername(), authenticationService.createPasswordHash(user.getPassword()));
+    userRepository.save(newUser);
+
+    // The PublicUserDto class defines the response body structure
+    return new PublicUserDto(newUser.getId(), newUser.getUsername(), newUser.getIsAdmin());
+}
+```
+
+This corresponds to the following JSON format for the request body:
+
+```json
+{ "username": "kalle", "password": "supersecret9000" }
+```
 
 ### Omitting attributes from the JSON response body
 
-By default _all the attributes_ are present in the JSON response body. We can omit attributes from the JSON response body by using the [@JsonIgnore](https://www.baeldung.com/jackson-ignore-properties-on-serialization) annotation on an attribute. We usually want to omit attributes that hold private information, for example user's password hash, or attributes that can potentially contain lots of data, for example, the `@OneToMany` annotated attributes. We can, for example omit the `messages` attribute of a `User` entity class in the following way:
+By default _all the attributes_ are present in the JSON response body. We can omit attributes from the JSON response body by using the [@JsonIgnore](https://www.baeldung.com/jackson-ignore-properties-on-serialization) annotation on an attribute. We usually want to omit attributes that hold private information, for example the user's password hash, or attributes that can potentially contain lots of data, for example the `@OneToMany` annotated attributes. For example, we can omit the `messages` attribute of a `User` entity class in the following way:
 
 ```java
 @JsonIgnore
@@ -473,7 +477,7 @@ Next, let's consider what kind of REST API endpoints we need for the remaining u
 
 {: .note }
 
-> GET method endpoints are easy to test with a web browser by just visiting the endpoint URL. POST method endpoints can be tested with tools such as [Postman](https://www.postman.com/).
+> GET method endpoints are easy to test with a web browser by just visiting the endpoint URL. POST method endpoints can be tested with tools such as [Bruno](https://www.usebruno.com) or [VS Code's REST Client extension](https://marketplace.visualstudio.com/items?itemName=humao.rest-client).
 
 {: .important-title }
 
@@ -752,7 +756,7 @@ const BACKEND_URL = "http://localhost:8080";
 
 export function getAllMessages() {
   return fetch(`${BACKEND_URL}/api/messages`).then((response) =>
-    response.json()
+    response.json(),
   );
 }
 
