@@ -35,7 +35,7 @@ exclude:
   # Comment sprint file exclude lines to publish sprint materials. E.g. commenting "material/sprint-1.md" line will publish sprint 1 material
   #- material/sprint-1.md
   #- material/sprint-2.md
-  - material/sprint-3.md
+  #- material/sprint-3.md
   - .sass-cache/
   - .jekyll-cache/
   - gemfiles/
