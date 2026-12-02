@@ -158,9 +158,11 @@ void calculateWordsCalculatesZeroWordCorrectly() {
 
 Unit tests have these pros and cons:
 
-- 🟢 Simple to implement and easy to maintain
-- 🟢 Fast to run
-- 🔴 Doesn't provide good reliability that the application works as a whole
+- 🟢 Simple to implement and easy to maintain.
+- 🟢 Fast to run.
+- 🔴 Doesn't provide good reliability that the application works as a whole.
+
+Because of these trade-offs, most of the automated tests in our projects should be unit tests. However, unit tests alone cannot show that the system works as a whole.
 
 ### Integration tests
 
@@ -198,20 +200,22 @@ These tests send a request to the REST API endpoint and verify that the JSON res
 
 Integration tests have these pros and cons:
 
-- 🟢 Fairly simple to implement and easy to maintain
-- 🟢 Fairly fast to run
-- 🟡 Provides a reasonable reliability that the application works as a whole
+- 🟢 Fairly simple to implement and easy to maintain.
+- 🟢 Fairly fast to run.
+- 🟡 Provides a reasonable reliability that the application works as a whole.
+
+Because of these trade-offs, a large portion of the automated tests in our projects should be integration tests. These tests show that the parts of our application, such as controllers and database repositories, work as intended when they are integrated.
 
 ### End-to-end tests
 
-_End-to-end tests_ (E2E tests, or also known as UI tests) constitute the top of the test pyramid. We should have a moderate amount of end-to-end tests in our application. As the name suggests, end-to-end tests test that the application works by actually performing actions on the user interface similarly as a real user. This means opening a page on a web browser, filling form fields, clicking buttons and expecting the page to have some content. Because UI tests need the user interface to operate on, they are _slow to execute_. In addition, because the application's user interface commonly changes more often than the code, UI tests are laborious to maintain.
+_End-to-end tests_ (E2E tests, or also known as UI tests) constitute the top of the test pyramid. We should have a moderate amount of end-to-end tests in our application. As the name suggests, end-to-end tests test that the application works by actually performing actions on the user interface similarly as a real user. This means opening a page on a web browser, filling form fields, clicking buttons and expecting the page to have some content. Because E2E tests need the user interface to operate on, they are _slow to execute_. In addition, because the application's user interface commonly changes more often than the code, E2E tests are laborious to maintain.
 
 Here's an example of testing the submission of the message form with the [Robot Framework](https://robotframework.org/) test automation framework:
 
 ```
 *** Test Cases ***
 Submit Valid Message
-    Go To http://localhost:8080/add/message
+    Go To http://localhost:8080/messages/add
     Input Text content "Hello world!"
     Click Button "Add"
     Go To http://localhost:8080
@@ -220,19 +224,23 @@ Submit Valid Message
 
 UI tests have these pros and cons:
 
-- 🔴 More difficult to implement and laborious to maintain
-- 🔴 Slow to run
-- 🟢 Provides a good reliability that the application works as a whole
+- 🔴 More difficult to implement and laborious to maintain.
+- 🔴 Slow to run.
+- 🟢 Provides a good reliability that the application works as a whole.
+
+Because of these trade-offs, E2E tests should cover the most business-critical features of the system, such as login and registration. These tests show that the features work as a whole from the user's perspective.
 
 ## Configuration for tests
 
-Because our tests will alter the database we should consider _using a different database for tests_. This is a common practice because we don't want the tests to alter (for example delete) any data we are using during the development. We can use a separate, _in-memory database_ for the tests. To achieve this, we can add a test-specific `src/test/resources/application.properties` configuration file (note the `test` folder in the path):
+We don't want tests to modify (e.g., delete) any data used during development, and especially not data in the production database. To prevent this, _tests should use a separate database_.
+
+We can achieve this by adding a test-specific `application.properties` configuration file under `src/test/resources/` (note the `test` folder in the path). This file specifies a separate database connection configuration that is used when running tests:
 
 ```
 spring.datasource.url=jdbc:h2:mem:quizzer-test;DB_CLOSE_ON_EXIT=FALSE;AUTO_RECONNECT=TRUE
 ```
 
-The configuration in the `src/test/resources/application.properties` file will be used while we are running the tests, which makes it suitable for all test-specific configuration.
+Spring Boot automatically uses the configuration in `src/test/resources/application.properties` when running tests. This makes the file a convenient place to define settings specific to the test environment.
 
 {: .important-title }
 
@@ -280,14 +288,14 @@ public class MessageRestController {
             () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Message with id " + id + " does not exist"));
     }
 
-    @PostMapping("/")
-    public Message createMessage(@Valid @RequestBody CreateMessageDto message, BindingResult bindingResult) {
-        if (bindingResult.hasErrors()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                bindingResult.getAllErrors().get(0).getDefaultMessage());
+    @PostMapping("/messages")
+    public Message createMessage(@RequestBody CreateMessageDto message) {
+        if (message.getContent().size() == 0 || message.getContent().size() > 500) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Message content length should be between 1 and 500 characters");
         }
 
-        return messageRepository.save(message);
+        Message newMessage = new Message(message.getContent());
+        return messageRepository.save(newMessage);
     }
 }
 ```
